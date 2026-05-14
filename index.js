@@ -1,0 +1,94 @@
+const express = require('express');
+const cors = require('cors');
+const axios = require('axios');
+const cheerio = require('cheerio');
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+// Bellekte tutulan kısaltılmış linkler havuzu (Geçici Veritabanı)
+const linkDatabase = new Map();
+
+// --- 1. SİTEDEN VERİ ÇEKME VE TEMİZLEME SERVİSİ ---
+app.post('/api/scrape', async (req, res) => {
+  const { url } = req.body;
+  if (!url) return res.status(400).json({ error: 'Link gerekli.' });
+
+  try {
+    const response = await axios.get(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      }
+    });
+
+    const $ = cheerio.load(response.data);
+    let image = $('meta[property="og:image"]').attr('content');
+    let title = $('meta[property="og:title"]').attr('content') || $('title').text();
+    let price = $('meta[property="product:price:amount"]').attr('content');
+    
+    if (!price) {
+        const scripts = $('script[type="application/ld+json"]').toArray();
+        for (let script of scripts) {
+            try {
+                const json = JSON.parse($(script).html());
+                if (json.offers && json.offers.price) { price = json.offers.price; break; } 
+                else if (Array.isArray(json) && json[0]?.offers?.price) { price = json[0].offers.price; break; }
+            } catch (e) {}
+        }
+    }
+
+    // FİYAT TEMİZLİĞİ
+    let cleanPrice = '';
+    if (price) {
+        let priceStr = price.toString().replace(/[^0-9.,]/g, ''); 
+        let lastComma = priceStr.lastIndexOf(',');
+        let lastDot = priceStr.lastIndexOf('.');
+        if (lastComma > lastDot) { priceStr = priceStr.replace(/\./g, '').replace(',', '.'); } 
+        else if (lastDot > lastComma) { priceStr = priceStr.replace(/,/g, ''); } 
+        else if (lastComma !== -1 && lastDot === -1) { priceStr = priceStr.replace(',', '.'); }
+        cleanPrice = Math.floor(parseFloat(priceStr)).toString();
+    }
+
+    // BAŞLIK TEMİZLİĞİ (SEO çöplerini atıyoruz)
+    // " - Fiyatı", " | Yorumları", " - Trendyol" gibi kısımları kesip atar.
+    let cleanTitle = title.split(/(\s-\sFiyat|\s\|\s|\s-\sTrendyol|\s-\sHepsiburada|Yorumları)/i)[0].trim();
+
+    res.json({ success: true, title: cleanTitle, image: image, price: cleanPrice });
+
+  } catch (error) {
+    res.status(500).json({ error: 'Hata oluştu' });
+  }
+});
+
+// --- 2. URL KISALTICI SERVİS (YENİ) ---
+app.post('/api/shorten', (req, res) => {
+  const { urun, fiyat, resim, id } = req.body;
+  
+  // Rastgele 6 haneli kısa bir kod oluşturuyoruz (örn: x8k9ma)
+  const shortCode = Math.random().toString(36).substring(2, 8);
+  
+  // Gelen uzun veriyi bu kısa kodla eşleştirip belleğe kaydediyoruz
+  linkDatabase.set(shortCode, { urun, fiyat, resim, id });
+
+  // Sadece kısa kodu geri gönderiyoruz
+  res.json({ success: true, shortCode });
+});
+
+// --- 3. KISA LİNKE TIKLANINCA UYGULAMAYA YÖNLENDİREN SERVİS (YENİ) ---
+app.get('/go/:shortCode', (req, res) => {
+  const data = linkDatabase.get(req.params.shortCode);
+  
+  if (!data) {
+    return res.send('<h2>Bu istek zaman aşımına uğramış veya geçersiz.</h2>');
+  }
+
+  // Veriyi alıp asıl uygulamayı açacak uzun linki oluşturuyoruz
+  const deepLink = `frenapp://istek?urun=${encodeURIComponent(data.urun)}&fiyat=${data.fiyat}&resim=${encodeURIComponent(data.resim)}&id=${data.id}`;
+  
+  // Kullanıcının tarayıcısını anında Fren uygulamasına yönlendiriyoruz
+  res.redirect(deepLink);
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`🚀 Fren Backend çalışıyor! Port: ${PORT}`));
