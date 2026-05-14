@@ -16,16 +16,22 @@ app.post('/api/scrape', async (req, res) => {
   if (!url) return res.status(400).json({ error: 'Link gerekli.' });
 
   try {
+    // Ajan Kimliği: Mağazalar bizi bot sanmasın diye gerçek bir tarayıcı gibi davranıyoruz
     const response = await axios.get(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+        'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7',
+        'Cache-Control': 'no-cache'
       }
     });
 
     const $ = cheerio.load(response.data);
-    let image = $('meta[property="og:image"]').attr('content');
+    
+    // Gelişmiş Tarama (Hem normal hem Zara gibi siteler için)
+    let image = $('meta[property="og:image"]').attr('content') || $('meta[name="twitter:image"]').attr('content');
     let title = $('meta[property="og:title"]').attr('content') || $('title').text();
-    let price = $('meta[property="product:price:amount"]').attr('content');
+    let price = $('meta[property="product:price:amount"]').attr('content') || $('meta[name="twitter:data1"]').attr('content');
     
     if (!price) {
         const scripts = $('script[type="application/ld+json"]').toArray();
@@ -38,7 +44,7 @@ app.post('/api/scrape', async (req, res) => {
         }
     }
 
-    // FİYAT TEMİZLİĞİ
+    // FİYAT TEMİZLİĞİ (Sadece rakamları bırakır)
     let cleanPrice = '';
     if (price) {
         let priceStr = price.toString().replace(/[^0-9.,]/g, ''); 
@@ -50,18 +56,19 @@ app.post('/api/scrape', async (req, res) => {
         cleanPrice = Math.floor(parseFloat(priceStr)).toString();
     }
 
-    // BAŞLIK TEMİZLİĞİ (SEO çöplerini atıyoruz)
-    // " - Fiyatı", " | Yorumları", " - Trendyol" gibi kısımları kesip atar.
+    // BAŞLIK TEMİZLİĞİ (SEO çöplerini atar)
     let cleanTitle = title.split(/(\s-\sFiyat|\s\|\s|\s-\sTrendyol|\s-\sHepsiburada|Yorumları)/i)[0].trim();
 
     res.json({ success: true, title: cleanTitle, image: image, price: cleanPrice });
 
   } catch (error) {
-    res.status(500).json({ error: 'Hata oluştu' });
+    // HATA DURUMU: Site tamamen engellerse çökmek yerine manuel giriş için boş veri yolluyoruz
+    console.log("Scrape Hatası (Muhtemel Bot Koruması):", url);
+    res.json({ success: true, title: '', image: null, price: '' });
   }
 });
 
-// --- 2. URL KISALTICI SERVİS (YENİ) ---
+// --- 2. URL KISALTICI SERVİS ---
 app.post('/api/shorten', (req, res) => {
   const { urun, fiyat, resim, id } = req.body;
   
@@ -75,15 +82,15 @@ app.post('/api/shorten', (req, res) => {
   res.json({ success: true, shortCode });
 });
 
-// --- 3. KISA LİNKE TIKLANINCA UYGULAMAYA YÖNLENDİREN SERVİS (YENİ) ---
+// --- 3. KISA LİNKE TIKLANINCA UYGULAMAYA YÖNLENDİREN SERVİS ---
 app.get('/go/:shortCode', (req, res) => {
   const data = linkDatabase.get(req.params.shortCode);
   
   if (!data) {
-    return res.send('<h2>Bu istek zaman aşımına uğramış veya geçersiz.</h2>');
+    return res.send('<h2 style="font-family:sans-serif; text-align:center; margin-top:50px;">Bu istek zaman aşımına uğramış veya geçersiz.</h2>');
   }
 
-  // Veriyi alıp asıl uygulamayı açacak uzun linki oluşturuyoruz
+  // Veriyi alıp asıl uygulamayı açacak uzun deep linki oluşturuyoruz
   const deepLink = `frenapp://istek?urun=${encodeURIComponent(data.urun)}&fiyat=${data.fiyat}&resim=${encodeURIComponent(data.resim)}&id=${data.id}`;
   
   // Kullanıcının tarayıcısını anında Fren uygulamasına yönlendiriyoruz
