@@ -103,5 +103,51 @@ app.get('/go/:shortCode', (req, res) => {
   res.redirect(deepLink);
 });
 
+// --- 4. YENİ: MOBİL CİHAZDAN GELEN HTML'İ PARÇALAMA SERVİSİ (BOT AŞICI) ---
+app.post('/api/parse', (req, res) => {
+  const { html, url } = req.body;
+  if (!html) return res.status(400).json({ error: 'HTML verisi gerekli.' });
+
+  try {
+    const $ = cheerio.load(html);
+    
+    let image = $('meta[property="og:image"]').attr('content') || $('meta[name="twitter:image"]').attr('content');
+    let title = $('meta[property="og:title"]').attr('content') || $('title').text();
+    let price = $('meta[property="product:price:amount"]').attr('content') || $('meta[name="twitter:data1"]').attr('content');
+    
+    if (!price) {
+        const scripts = $('script[type="application/ld+json"]').toArray();
+        for (let script of scripts) {
+            try {
+                const json = JSON.parse($(script).html());
+                if (json.offers && json.offers.price) { price = json.offers.price; break; } 
+                else if (Array.isArray(json) && json[0]?.offers?.price) { price = json[0].offers.price; break; }
+            } catch (e) {}
+        }
+    }
+
+    let cleanPrice = '';
+    if (price) {
+        let priceStr = price.toString().replace(/[^0-9.,]/g, ''); 
+        let lastComma = priceStr.lastIndexOf(',');
+        let lastDot = priceStr.lastIndexOf('.');
+        if (lastComma > lastDot) { priceStr = priceStr.replace(/\./g, '').replace(',', '.'); } 
+        else if (lastDot > lastComma) { priceStr = priceStr.replace(/,/g, ''); } 
+        else if (lastComma !== -1 && lastDot === -1) { priceStr = priceStr.replace(',', '.'); }
+        cleanPrice = Math.floor(parseFloat(priceStr)).toString();
+    }
+
+    let cleanTitle = title;
+    if (title) {
+        cleanTitle = title.split(/(\s-\sFiyat|\s\|\s|\s-\sTrendyol|\s-\sHepsiburada|Yorumları)/i)[0].trim();
+    }
+
+    res.json({ success: true, title: cleanTitle, image: image, price: cleanPrice });
+  } catch (error) {
+    console.log("Parse Hatası:", error);
+    res.json({ success: false });
+  }
+});
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`🚀 Fren Backend çalışıyor! Port: ${PORT}`));
