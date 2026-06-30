@@ -1,3 +1,4 @@
+// Fren Backend
 const express = require('express');
 const cors = require('cors');
 const axios = require('axios');
@@ -6,6 +7,11 @@ const cheerio = require('cheerio');
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+// --- YENİ EKLENEN KISIM: UptimeRobot ve Tarayıcılar İçin Ana Sayfa ---
+app.get('/', (req, res) => {
+  res.send('Frenn Backend Aktif ve Uyanik! 🚀');
+});
 
 // Bellekte tutulan kısaltılmış linkler havuzu (Geçici Veritabanı)
 const linkDatabase = new Map();
