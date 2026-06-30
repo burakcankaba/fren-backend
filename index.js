@@ -6,7 +6,9 @@ const cheerio = require('cheerio');
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+// YENİ: Devasa mağaza kodlarını anında içeri alabilmesi için limiti 50MB yapıyoruz!
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // --- YENİ EKLENEN KISIM: UptimeRobot ve Tarayıcılar İçin Ana Sayfa ---
 app.get('/', (req, res) => {
